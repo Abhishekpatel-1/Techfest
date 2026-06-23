@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SYNTH//ORG — Neural Interface</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#0B0D0E;
+    --panel:#15181A;
+    --bone:#E8E4DC;
+    --steel:#7C8A8E;
+    --chrome:#C9D6D9;
+    --signal:#FF4B2B;
+    --signal-dim:#7a2818;
+    --mono: 'JetBrains Mono', monospace;
+    --sans: 'Inter', sans-serif;
+  }
+
+  *{margin:0;padding:0;box-sizing:border-box;}
+
+  html{scroll-behavior:smooth;}
+
+  body{
+    background:var(--ink);
+    color:var(--bone);
+    font-family:var(--sans);
+    overflow-x:hidden;
+    position:relative;
+  }
+
+  a{color:inherit;text-decoration:none;}
+
+  ::selection{background:var(--signal);color:var(--ink);}
+
+  /* focus visibility */
+  a:focus-visible, button:focus-visible{
+    outline:2px solid var(--signal);
+    outline-offset:3px;
+  }
+
+  .noise{
+    position:fixed; inset:0; z-index:1; pointer-events:none;
+    opacity:0.04; mix-blend-mode:overlay;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* ===== Reticle (signature element) ===== */
+  #reticle{
+    position:fixed; top:0; left:0; width:36px; height:36px;
+    border:1px solid var(--signal); border-radius:50%;
+    pointer-events:none; z-index:999;
+    transform:translate(-50%,-50%);
+    transition:width .2s, height .2s, border-color .2s, opacity .3s;
+    mix-blend-mode:difference;
+  }
+  #reticle::before, #reticle::after{
+    content:''; position:absolute; background:var(--signal);
+  }
+  #reticle::before{ top:50%; left:-8px; width:6px; height:1px; }
+  #reticle::after{ top:-8px; left:50%; width:1px; height:6px; }
+  #reticle.hover{ width:64px; height:64px; border-color:var(--chrome); }
+  #coord-readout{
+    position:fixed; top:0; left:0; z-index:998; pointer-events:none;
+    font-family:var(--mono); font-size:10px; color:var(--steel);
+    transform:translate(20px,14px);
+    letter-spacing:0.05em;
+    white-space:nowrap;
+  }
+  @media (hover:none){
+    #reticle, #coord-readout{ display:none; }
+  }
+
+  /* ===== Suture seam ===== */
+  .seam{
+    position:fixed; top:0; left:50%; width:1px; height:100vh;
+    background:linear-gradient(to bottom, transparent, var(--steel) 10%, var(--steel) 90%, transparent);
+    z-index:2; pointer-events:none; opacity:0.5;
+    transform:translateX(-50%);
+  }
+  .seam::before{
+    content:''; position:absolute; top:0; left:-1px; width:3px; height:100%;
+    background-image: repeating-linear-gradient(to bottom, var(--chrome) 0, var(--chrome) 2px, transparent 2px, transparent 18px);
+    opacity:0.6;
+  }
+  @media (max-width:880px){ .seam{ display:none; } }
+
+  /* ===== Top nav ===== */
+  header{
+    position:fixed; top:0; left:0; right:0; z-index:100;
+    display:flex; align-items:center; justify-content:space-between;
+    padding:22px 5vw;
+    backdrop-filter:blur(6px);
+    background:linear-gradient(to bottom, rgba(11,13,14,0.85), transparent);
+  }
+  .logo{
+    font-family:var(--mono); font-weight:800; font-size:15px;
+    letter-spacing:0.08em;
+  }
+  .logo span{ color:var(--signal); }
+  nav ul{
+    display:flex; gap:36px; list-style:none;
+    font-family:var(--mono); font-size:11px; letter-spacing:0.12em;
+    text-transform:uppercase; color:var(--steel);
+  }
+  nav a{ position:relative; transition:color .2s; }
+  nav a:hover{ color:var(--bone); }
+  nav a::after{
+    content:''; position:absolute; bottom:-6px; left:0; height:1px; width:0;
+    background:var(--signal); transition:width .25s;
+  }
+  nav a:hover::after{ width:100%; }
+  .nav-toggle{ display:none; background:none; border:1px solid var(--steel); color:var(--bone); width:36px; height:36px; font-family:var(--mono); cursor:pointer; }
+  @media (max-width:760px){
+    nav ul{ display:none; }
+    .nav-toggle{ display:block; }
+  }
+
+  /* ===== Hero ===== */
+  .hero{
+    min-height:100vh;
+    display:flex; flex-direction:column; justify-content:center;
+    padding:0 5vw;
+    position:relative;
+    z-index:3;
+  }
+  .hero-tag{
+    font-family:var(--mono); font-size:11px; letter-spacing:0.2em;
+    color:var(--signal); text-transform:uppercase;
+    display:flex; align-items:center; gap:10px; margin-bottom:28px;
+  }
+  .hero-tag .dot{
+    width:6px; height:6px; border-radius:50%; background:var(--signal);
+    animation:pulse-dot 1.6s infinite;
+  }
+  @keyframes pulse-dot{ 0%,100%{opacity:1;} 50%{opacity:0.2;} }
+
+  .hero h1{
+    font-family:var(--mono); font-weight:800;
+    font-size:clamp(2.6rem, 8vw, 6.4rem);
+    line-height:0.96; letter-spacing:-0.01em;
+    text-transform:uppercase;
+    max-width:18ch;
+  }
+  .hero h1 .cut{
+    color:transparent;
+    -webkit-text-stroke:1px var(--bone);
+  }
+  .hero p.sub{
+    margin-top:28px; max-width:46ch;
+    font-size:1.05rem; line-height:1.7; color:var(--steel);
+  }
+  .hero-actions{
+    margin-top:44px; display:flex; gap:18px; flex-wrap:wrap; align-items:center;
+  }
+  .btn{
+    font-family:var(--mono); font-size:12px; letter-spacing:0.1em;
+    text-transform:uppercase; padding:16px 30px;
+    border:1px solid var(--bone); background:transparent; color:var(--bone);
+    cursor:pointer; position:relative; overflow:hidden;
+    transition:color .25s, border-color .25s;
+  }
+  .btn::before{
+    content:''; position:absolute; inset:0; background:var(--signal);
+    transform:translateX(-101%); transition:transform .3s ease;
+    z-index:-1;
+  }
+  .btn:hover{ color:var(--ink); border-color:var(--signal); }
+  .btn:hover::before{ transform:translateX(0); }
+  .btn-ghost{ border-color:var(--steel); color:var(--steel); }
+  .btn-ghost:hover{ color:var(--bone); border-color:var(--bone); }
+  .btn-ghost::before{ display:none; }
+
+  .hero-vitals{
+    position:absolute; right:5vw; top:50%; transform:translateY(-50%);
+    width:min(34vw, 380px);
+    font-family:var(--mono);
+  }
+  @media (max-width:980px){ .hero-vitals{ display:none; } }
+  .vitals-frame{
+    border:1px solid #2a2e30; padding:18px;
+    background:rgba(21,24,26,0.5);
+  }
+  .vitals-label{ font-size:10px; color:var(--steel); letter-spacing:0.15em; display:flex; justify-content:space-between; margin-bottom:10px; }
+  #ecg{ width:100%; height:90px; display:block; }
+  .vitals-readout{ display:flex; justify-content:space-between; margin-top:14px; font-size:11px; color:var(--chrome); }
+  .vitals-readout b{ color:var(--signal); font-weight:700; }
+
+  .corner-bracket{ position:absolute; width:22px; height:22px; border:1px solid var(--steel); opacity:0.6; }
+  .cb-tl{ top:90px; left:5vw; border-right:none; border-bottom:none; }
+  .cb-br{ bottom:40px; right:5vw; border-left:none; border-top:none; }
+
+  .scroll-cue{
+    position:absolute; bottom:36px; left:5vw;
+    font-family:var(--mono); font-size:10px; color:var(--steel);
+    display:flex; align-items:center; gap:10px; letter-spacing:0.1em;
+  }
+  .scroll-cue .line{ width:1px; height:34px; background:var(--steel); position:relative; overflow:hidden; }
+  .scroll-cue .line::after{
+    content:''; position:absolute; top:-34px; left:0; width:100%; height:34px;
+    background:var(--signal); animation:scrollline 1.8s infinite;
+  }
+  @keyframes scrollline{ to{ top:34px; } }
+
+  /* ===== Section shared ===== */
+  section{ position:relative; z-index:3; padding:140px 5vw; }
+  .eyebrow{
+    font-family:var(--mono); font-size:11px; letter-spacing:0.18em;
+    text-transform:uppercase; color:var(--signal);
+    display:flex; align-items:center; gap:12px; margin-bottom:18px;
+  }
+  .eyebrow::before{ content:''; width:24px; height:1px; background:var(--signal); }
+  h2{
+    font-family:var(--mono); font-weight:700; text-transform:uppercase;
+    font-size:clamp(1.8rem, 4vw, 3rem); letter-spacing:-0.01em;
+    max-width:20ch; margin-bottom:20px;
+  }
+  .lede{ color:var(--steel); max-width:56ch; font-size:1.02rem; line-height:1.75; }
+
+  /* ===== Anatomy / Specimen section ===== */
+  .anatomy{
+    display:grid; grid-template-columns:1fr 1fr; gap:60px; align-items:center;
+  }
+  @media (max-width:880px){ .anatomy{ grid-template-columns:1fr; } }
+
+  .specimen-frame{
+    border:1px solid #2a2e30; aspect-ratio:4/5; position:relative;
+    background:radial-gradient(ellipse at 50% 30%, #1a1e20, var(--ink) 70%);
+    overflow:hidden;
+  }
+  .specimen-frame svg{ width:100%; height:100%; }
+  .specimen-frame .tick{
+    position:absolute; font-family:var(--mono); font-size:9px; color:var(--steel);
+    letter-spacing:0.05em; display:flex; align-items:center; gap:6px;
+  }
+  .specimen-frame .tick::before{ content:''; width:14px; height:1px; background:var(--steel); }
+  .tick-1{ top:18%; left:8%; } .tick-2{ top:42%; right:6%; flex-direction:row-reverse; }
+  .tick-2::before{ }
+  .tick-3{ bottom:22%; left:10%; }
+
+  .joint-list{ display:flex; flex-direction:column; }
+  .joint{
+    border-top:1px solid #2a2e30; padding:22px 0;
+    display:grid; grid-template-columns:50px 1fr; gap:18px; align-items:start;
+    cursor:default;
+  }
+  .joint:last-child{ border-bottom:1px solid #2a2e30; }
+  .joint .idx{ font-family:var(--mono); color:var(--steel); font-size:12px; padding-top:3px; }
+  .joint h3{ font-family:var(--mono); font-size:14px; letter-spacing:0.05em; text-transform:uppercase; margin-bottom:6px; }
+  .joint p{ color:var(--steel); font-size:0.92rem; line-height:1.6; max-width:42ch; }
+  .joint:hover{ background:rgba(255,75,43,0.03); }
+  .joint:hover .idx{ color:var(--signal); }
+
+  /* ===== Capability grid ===== */
+  .cap-grid{
+    display:grid; grid-template-columns:repeat(3,1fr); gap:1px;
+    background:#2a2e30; margin-top:60px;
+  }
+  @media (max-width:880px){ .cap-grid{ grid-template-columns:1fr; } }
+  .cap{
+    background:var(--ink); padding:40px 32px; position:relative;
+    transition:background .3s;
+  }
+  .cap:hover{ background:#121516; }
+  .cap .cap-num{ font-family:var(--mono); font-size:11px; color:var(--signal); margin-bottom:24px; display:block; }
+  .cap h3{ font-family:var(--mono); font-size:15px; text-transform:uppercase; letter-spacing:0.03em; margin-bottom:12px; }
+  .cap p{ color:var(--steel); font-size:0.9rem; line-height:1.65; }
+
+  /* ===== Process / Integration timeline ===== */
+  .timeline{ margin-top:70px; position:relative; }
+  .tl-track{
+    position:absolute; left:0; top:10px; height:1px; width:100%;
+    background:#2a2e30;
+  }
+  .tl-track-fill{ position:absolute; left:0; top:0; height:1px; width:0%; background:var(--signal); transition:width 1.2s ease; }
+  .tl-steps{ display:grid; grid-template-columns:repeat(4,1fr); gap:24px; }
+  @media (max-width:880px){ .tl-steps{ grid-template-columns:1fr; } }
+  .tl-step{ padding-top:34px; position:relative; }
+  .tl-step::before{
+    content:''; position:absolute; top:6px; left:0; width:9px; height:9px;
+    border-radius:50%; background:var(--ink); border:1px solid var(--steel);
+    transition:border-color .3s, background .3s;
+  }
+  .tl-step.active::before{ border-color:var(--signal); background:var(--signal); }
+  .tl-step .ph{ font-family:var(--mono); font-size:10px; color:var(--steel); letter-spacing:0.1em; margin-bottom:10px; }
+  .tl-step h4{ font-family:var(--mono); font-size:14px; text-transform:uppercase; margin-bottom:10px; }
+  .tl-step p{ color:var(--steel); font-size:0.88rem; line-height:1.6; }
+
+  /* ===== Testimony / signal log ===== */
+  .log{
+    border:1px solid #2a2e30; margin-top:50px;
+  }
+  .log-row{
+    display:grid; grid-template-columns:120px 1fr 160px; gap:24px;
+    padding:26px 30px; border-bottom:1px solid #2a2e30; align-items:start;
+  }
+  .log-row:last-child{ border-bottom:none; }
+  @media (max-width:700px){ .log-row{ grid-template-columns:1fr; gap:10px; } }
+  .log-row .stamp{ font-family:var(--mono); font-size:11px; color:var(--signal); }
+  .log-row p{ color:var(--bone); font-size:0.95rem; line-height:1.65; }
+  .log-row .who{ font-family:var(--mono); font-size:11px; color:var(--steel); text-align:right; }
+  @media (max-width:700px){ .log-row .who{ text-align:left; } }
+
+  /* ===== Final CTA ===== */
+  .cta-section{
+    text-align:center; border-top:1px solid #2a2e30; border-bottom:1px solid #2a2e30;
+    padding:160px 5vw;
+  }
+  .cta-section h2{ margin:0 auto 30px; }
+  .cta-section .lede{ margin:0 auto 40px; }
+  .cta-actions{ display:flex; justify-content:center; gap:18px; flex-wrap:wrap; }
+
+  footer{
+    padding:50px 5vw; display:flex; justify-content:space-between; align-items:center;
+    font-family:var(--mono); font-size:11px; color:var(--steel); letter-spacing:0.05em;
+    flex-wrap:wrap; gap:16px; position:relative; z-index:3;
+  }
+
+  /* reveal-on-scroll */
+  .reveal{ opacity:0; transform:translateY(24px); transition:opacity .7s ease, transform .7s ease; }
+  .reveal.in{ opacity:1; transform:translateY(0); }
+
+  @media (prefers-reduced-motion: reduce){
+    *{ animation:none !important; transition:none !important; }
+    html{ scroll-behavior:auto; }
+  }
+</style>
+</head>
+<body>
+
+<div class="noise"></div>
+<div class="seam"></div>
+<div id="reticle"></div>
+<div id="coord-readout"></div>
+
+<header>
+  <div class="logo">SYNTH<span>//</span>ORG</div>
+  <nav>
+    <ul>
+      <li><a href="#anatomy">Anatomy</a></li>
+      <li><a href="#capability">Capability</a></li>
+      <li><a href="#process">Integration</a></li>
+      <li><a href="#log">Signal Log</a></li>
+    </ul>
+  </nav>
+  <button class="nav-toggle" aria-label="Menu">☰</button>
+</header>
+
+<section class="hero">
+  <div class="corner-bracket cb-tl"></div>
+  <div class="corner-bracket cb-br"></div>
+
+  <div class="hero-tag"><span class="dot"></span> NEURAL INTERFACE / CLEARANCE: PUBLIC</div>
+  <h1>WHERE<br>FLESH<br><span class="cut">MEETS</span> WIRE</h1>
+  <p class="sub">SYNTH//ORG builds the suture between nervous tissue and silicon — a neural lattice implant that reads intention before it becomes motion. Not augmentation. Continuation.</p>
+
+  <div class="hero-actions">
+    <button class="btn" onclick="window.sendPrompt && window.sendPrompt('Tell me more about the implant procedure')">Request Consultation</button>
+    <a href="#anatomy" class="btn btn-ghost">View Anatomy ↓</a>
+  </div>
+
+  <div class="scroll-cue"><div class="line"></div> SCROLL</div>
+
+  <div class="hero-vitals">
+    <div class="vitals-frame">
+      <div class="vitals-label"><span>SIGNAL TRACE</span><span id="ecg-bpm">72 BPM</span></div>
+      <svg id="ecg" viewBox="0 0 300 90" preserveAspectRatio="none">
+        <path id="ecg-path" d="" fill="none" stroke="#FF4B2B" stroke-width="1.5"/>
+      </svg>
+      <div class="vitals-readout">
+        <span>LATENCY <b>0.3ms</b></span>
+        <span>NODES <b>14,228</b></span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="anatomy">
+  <div class="eyebrow">Site of fusion</div>
+  <h2>The Interface Is Not a Device. It's a Border.</h2>
+  <p class="lede">Three points of contact, mapped to the body's own electrical grammar. Each is built to disappear into what it touches — that's the design discipline.</p>
+
+  <div class="anatomy" style="margin-top:60px;">
+    <div class="specimen-frame reveal">
+      <span class="tick tick-1">C-04 NODE</span>
+      <span class="tick tick-2">CORTICAL MESH</span>
+      <span class="tick tick-3">SPINE RELAY</span>
+      <svg viewBox="0 0 400 500" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <radialGradient id="glow" cx="50%" cy="35%" r="60%">
+            <stop offset="0%" stop-color="#FF4B2B" stop-opacity="0.5"/>
+            <stop offset="100%" stop-color="#FF4B2B" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <ellipse cx="200" cy="170" rx="70" ry="80" fill="none" stroke="#C9D6D9" stroke-width="1" opacity="0.5"/>
+        <circle cx="200" cy="170" r="6" fill="url(#glow)" r="40"/>
+        <circle cx="200" cy="170" r="3" fill="#FF4B2B"/>
+        <path d="M170,150 Q150,200 160,260 Q165,320 150,380" stroke="#7C8A8E" stroke-width="1" fill="none" opacity="0.6"/>
+        <path d="M230,150 Q250,200 240,260 Q235,320 250,380" stroke="#7C8A8E" stroke-width="1" fill="none" opacity="0.6"/>
+        <line x1="200" y1="250" x2="200" y2="420" stroke="#C9D6D9" stroke-width="1" stroke-dasharray="4 4" opacity="0.4"/>
+        <circle cx="200" cy="250" r="3" fill="#FF4B2B"/>
+        <circle cx="200" cy="320" r="3" fill="#FF4B2B"/>
+        <circle cx="200" cy="390" r="3" fill="#FF4B2B"/>
+        <g opacity="0.5" stroke="#C9D6D9" stroke-width="0.5">
+          <line x1="0" y1="170" x2="130" y2="170"/>
+          <line x1="270" y1="170" x2="400" y2="170"/>
+        </g>
+      </svg>
+    </div>
+
+    <div class="joint-list reveal">
+      <div class="joint">
+        <div class="idx">C-04</div>
+        <div><h3>Cortical Mesh</h3><p>A sub-millimeter lattice that sits on the motor cortex without piercing it — listening to intention at the speed neurons actually fire.</p></div>
+      </div>
+      <div class="joint">
+        <div class="idx">S-12</div>
+        <div><h3>Spine Relay</h3><p>Three repeater nodes along the spinal column translate cortical signal into peripheral instruction, bridging gaps where injury or wear has cut the line.</p></div>
+      </div>
+      <div class="joint">
+        <div class="idx">P-29</div>
+        <div><h3>Peripheral Cuff</h3><p>Worn, not implanted. A soft collar at the limb that converts relay signal into actuation for prosthetic or assistive hardware.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="capability">
+  <div class="eyebrow">What it does</div>
+  <h2>Built for the Gap Between<br>Thought and Action</h2>
+  <p class="lede">Every capability exists to shorten one distance: the one between deciding and doing.</p>
+
+  <div class="cap-grid">
+    <div class="cap reveal">
+      <span class="cap-num">01 / LATENCY</span>
+      <h3>Sub-Millisecond Read</h3>
+      <p>Signal capture at 0.3ms — faster than the nerve's own conduction delay, so the interface never feels like a step between you and your hand.</p>
+    </div>
+    <div class="cap reveal">
+      <span class="cap-num">02 / ADAPTATION</span>
+      <h3>Self-Calibrating Lattice</h3>
+      <p>The mesh remaps itself weekly against your own signal drift. No clinic visits, no manual recalibration — it learns the way scar tissue learns to bend.</p>
+    </div>
+    <div class="cap reveal">
+      <span class="cap-num">03 / FAILSAFE</span>
+      <h3>Mechanical Fallback</h3>
+      <p>If signal drops, the cuff defaults to last-known intention state for 400ms — long enough to never drop a grip mid-motion.</p>
+    </div>
+  </div>
+</section>
+
+<section id="process">
+  <div class="eyebrow">Integration timeline</div>
+  <h2>From Consultation to<br>Closed Loop</h2>
+  <p class="lede">Four stages, eleven weeks. Each one calibrated to how the body actually accepts something foreign.</p>
+
+  <div class="timeline reveal" id="tl">
+    <div class="tl-track"><div class="tl-track-fill" id="tl-fill"></div></div>
+    <div class="tl-steps">
+      <div class="tl-step" data-week="0"><div class="ph">WEEK 0</div><h4>Mapping</h4><p>Full neural scan to chart your motor cortex's individual signal fingerprint.</p></div>
+      <div class="tl-step" data-week="2"><div class="ph">WEEK 2</div><h4>Placement</h4><p>Outpatient procedure. The mesh is laid, not driven in — 40 minutes under local anesthesia.</p></div>
+      <div class="tl-step" data-week="6"><div class="ph">WEEK 6</div><h4>Calibration</h4><p>The lattice listens as you move, building your personal signal grammar.</p></div>
+      <div class="tl-step" data-week="11"><div class="ph">WEEK 11</div><h4>Closed Loop</h4><p>Full handoff. Intention becomes motion without a perceptible step between.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="log">
+  <div class="eyebrow">Signal log</div>
+  <h2>Accounts From the Interface</h2>
+  <p class="lede">Unedited entries from early integration cohorts.</p>
+
+  <div class="log reveal">
+    <div class="log-row">
+      <div class="stamp">WK. 14</div>
+      <p>The grip closes before I notice I wanted it to close. Took three weeks to stop finding that unsettling.</p>
+      <div class="who">— COHORT 02, P. ELU</div>
+    </div>
+    <div class="log-row">
+      <div class="stamp">WK. 31</div>
+      <p>I forgot which hand has the relay until I caught myself signing my name with it.</p>
+      <div class="who">— COHORT 01, R. OKAFOR</div>
+    </div>
+    <div class="log-row">
+      <div class="stamp">WK. 09</div>
+      <p>Calibration week is strange — like the mesh is asking permission before it learns you.</p>
+      <div class="who">— COHORT 03, T. VASS</div>
+    </div>
+  </div>
+</section>
+
+<section class="cta-section">
+  <div class="eyebrow" style="justify-content:center;"><span style="display:none;"></span>Begin integration</div>
+  <h2>The Border Is Closer<br>Than You Think</h2>
+  <p class="lede">Consultations are free, non-binding, and take under thirty minutes.</p>
+  <div class="cta-actions">
+    <button class="btn">Request Consultation</button>
+    <button class="btn btn-ghost">Download Clinical Brief</button>
+  </div>
+</section>
+
+<footer>
+  <div>SYNTH//ORG © 2026 — NEURAL SYSTEMS DIVISION</div>
+  <div>BUILT FOR THE NEXT NERVOUS SYSTEM</div>
+</footer>
+
+<script>
+  // Reticle follow
+  const reticle = document.getElementById('reticle');
+  const coord = document.getElementById('coord-readout');
+  const isTouch = window.matchMedia('(hover: none)').matches;
+  if(!isTouch){
+    window.addEventListener('mousemove', (e)=>{
+      reticle.style.left = e.clientX + 'px';
+      reticle.style.top = e.clientY + 'px';
+      coord.style.left = e.clientX + 'px';
+      coord.style.top = e.clientY + 'px';
+      coord.textContent = `X:${String(e.clientX).padStart(4,'0')} Y:${String(e.clientY).padStart(4,'0')}`;
+    });
+    document.querySelectorAll('a, button, .joint, .cap').forEach(el=>{
+      el.addEventListener('mouseenter', ()=> reticle.classList.add('hover'));
+      el.addEventListener('mouseleave', ()=> reticle.classList.remove('hover'));
+    });
+  } else {
+    reticle.style.display = 'none';
+    coord.style.display = 'none';
+  }
+
+  // ECG line, reacts gently to scroll velocity
+  const path = document.getElementById('ecg-path');
+  const bpmEl = document.getElementById('ecg-bpm');
+  let lastScroll = window.scrollY;
+  let velocity = 0;
+  let phase = 0;
+
+  function genECG(amp){
+    let d = 'M0,45 ';
+    for(let x=0; x<=300; x+=6){
+      const t = (x/300)*4*Math.PI + phase;
+      let y = 45;
+      const beatPos = (t % (Math.PI*2));
+      if(beatPos > 2.6 && beatPos < 3.0){
+        y = 45 - amp * Math.sin((beatPos-2.6)/0.4*Math.PI);
+      } else if (beatPos > 3.0 && beatPos < 3.15){
+        y = 45 + amp*0.6;
+      }
+      y += Math.sin(t*0.5)*1.5;
+      d += `L${x},${y} `;
+    }
+    return d;
+  }
+
+  function animateECG(){
+    phase += 0.04 + Math.min(velocity*0.002, 0.15);
+    const amp = 32 + Math.min(velocity*0.05, 18);
+    path.setAttribute('d', genECG(amp));
+    velocity *= 0.92;
+    const bpm = Math.round(72 + Math.min(velocity*0.3, 60));
+    bpmEl.textContent = bpm + ' BPM';
+    requestAnimationFrame(animateECG);
+  }
+  animateECG();
+
+  window.addEventListener('scroll', ()=>{
+    const cur = window.scrollY;
+    velocity = Math.abs(cur - lastScroll);
+    lastScroll = cur;
+  }, {passive:true});
+
+  // Reveal on scroll
+  const revealEls = document.querySelectorAll('.reveal');
+  const io = new IntersectionObserver((entries)=>{
+    entries.forEach(en=>{
+      if(en.isIntersecting){ en.target.classList.add('in'); }
+    });
+  }, {threshold:0.15});
+  revealEls.forEach(el=> io.observe(el));
+
+  // Timeline fill progress based on scroll within the section
+  const tl = document.getElementById('tl');
+  const tlFill = document.getElementById('tl-fill');
+  const steps = document.querySelectorAll('.tl-step');
+  function updateTimeline(){
+    const rect = tl.getBoundingClientRect();
+    const vh = window.innerHeight;
+    let progress = (vh*0.7 - rect.top) / (rect.height || 1);
+    progress = Math.max(0, Math.min(1, progress));
+    tlFill.style.width = (progress*100) + '%';
+    steps.forEach((s, i)=>{
+      const threshold = i/(steps.length-1);
+      s.classList.toggle('active', progress >= threshold - 0.05);
+    });
+  }
+  window.addEventListener('scroll', updateTimeline, {passive:true});
+  window.addEventListener('resize', updateTimeline);
+  updateTimeline();
+</script>
+
+</body>
+</html>
